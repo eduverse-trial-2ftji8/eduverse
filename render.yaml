@@ -1,0 +1,67 @@
+# Render Blueprint: two free web services (API + web). Database is an external free Postgres (Neon).
+# Replace the two service URLs below if Render gives your services different names/suffixes.
+services:
+  - type: web
+    name: eduverse-api
+    runtime: docker
+    plan: free
+    rootDir: api
+    dockerfilePath: ./Dockerfile.render
+    healthCheckPath: /up
+    envVars:
+      - key: APP_NAME
+        value: EDUVERSE
+      - key: APP_ENV
+        value: production
+      - key: APP_DEBUG
+        value: "false"
+      - key: APP_KEY
+        sync: false            # php artisan key:generate --show   (or base64:<32 random bytes>)
+      - key: APP_URL
+        sync: false            # https://eduverse-api.onrender.com
+      - key: FRONTEND_URL
+        sync: false            # https://eduverse-web.onrender.com
+      - key: DB_CONNECTION
+        value: pgsql
+      - key: DB_URL
+        sync: false            # Neon connection string (postgresql://...?sslmode=require)
+      - key: DB_SSLMODE
+        value: require
+      - key: SESSION_DRIVER
+        value: file
+      - key: CACHE_STORE
+        value: file
+      - key: QUEUE_CONNECTION
+        value: sync
+      - key: LOG_CHANNEL
+        value: stderr
+      - key: APP_LOCALE
+        value: ar
+      - key: SANCTUM_STATEFUL_DOMAINS
+        sync: false            # eduverse-web.onrender.com
+      - key: EDUVERSE_PLATFORM_DOMAIN
+        sync: false            # eduverse-web.onrender.com
+      - key: ADMIN_EMAIL
+        sync: false            # Ahmed's Super Admin email
+      - key: ADMIN_PASSWORD
+        sync: false            # 12+ chars, entered by Ahmed only
+      - key: EDUVERSE_SEED_DEMO
+        value: "true"          # demo teacher/student/parent + sample course. Set false for a clean platform.
+      - key: EDUVERSE_DEMO_PASSWORD
+        sync: false            # demo accounts password (do NOT leave as "password" on a public URL)
+      - key: MAIL_MAILER
+        value: log
+  - type: web
+    name: eduverse-web
+    runtime: node
+    plan: free
+    rootDir: web
+    buildCommand: npm ci && npm run build
+    startCommand: npx next start -p $PORT
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      - key: NEXT_PUBLIC_API_URL
+        sync: false            # https://eduverse-api.onrender.com  (needed at BUILD time: baked into the proxy rewrite)

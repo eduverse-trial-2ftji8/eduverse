@@ -1,0 +1,117 @@
+name: eduverse
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: eduverse
+      POSTGRES_USER: eduverse
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-change-me}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eduverse -d eduverse"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    restart: unless-stopped
+
+  setup:
+    build: ./api
+    env_file: ./api/.env
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: eduverse
+      DB_USERNAME: eduverse
+      DB_PASSWORD: ${DB_PASSWORD:-change-me}
+      REDIS_HOST: redis
+    command: >
+      sh -c "php artisan migrate --force
+      && php artisan db:seed --force
+      && (php artisan storage:link || true)
+      && echo 'EDUVERSE setup done'"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  api:
+    build: ./api
+    env_file: ./api/.env
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: eduverse
+      DB_USERNAME: eduverse
+      DB_PASSWORD: ${DB_PASSWORD:-change-me}
+      REDIS_HOST: redis
+      CACHE_STORE: redis
+      QUEUE_CONNECTION: redis
+      SESSION_DRIVER: redis
+    depends_on:
+      postgres:
+        condition: service_healthy
+      setup:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "8000:80"
+    volumes:
+      - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./api/public:/var/www/html/public:ro
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  worker:
+    build: ./api
+    command: ["/usr/bin/supervisord", "-c", "/etc/supervisord.conf"]
+    env_file: ./api/.env
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: eduverse
+      DB_USERNAME: eduverse
+      DB_PASSWORD: ${DB_PASSWORD:-change-me}
+      REDIS_HOST: redis
+      CACHE_STORE: redis
+      QUEUE_CONNECTION: redis
+    volumes:
+      - ./docker/supervisord.conf:/etc/supervisord.conf:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      setup:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./web
+      args:
+        # داخل دوكر الـ rewrite بيتنفذ من سيرفر Next، فلازم يوصل للـ API باسم الخدمة مش localhost
+        NEXT_PUBLIC_API_URL: ${PUBLIC_API_URL:-http://nginx}
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_URL: ${PUBLIC_API_URL:-http://nginx}
+    depends_on:
+      - nginx
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:

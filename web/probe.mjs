@@ -1,0 +1,16 @@
+import { chromium } from '@playwright/test';
+const browser = await chromium.launch();
+const page = await browser.newPage();
+page.on('console', (m) => { if (m.type() === 'error') console.log('CONSOLE:', m.text().slice(0, 300)); });
+page.on('pageerror', (e) => console.log('PAGEERROR:', String(e).slice(0, 300)));
+page.on('response', (r) => { if (r.url().includes('/api/proxy/')) console.log('API', r.status(), r.url().replace('http://127.0.0.1:3000','')); });
+await page.goto('http://127.0.0.1:3000/login');
+await page.fill('#email', 'sara@eduverse.test');
+await page.fill('#password', 'password');
+await page.click('button[type="submit"]');
+await page.waitForURL(/student/);
+await page.goto('http://127.0.0.1:3000/student/support');
+await page.waitForTimeout(2500);
+console.log('TEXT:', JSON.stringify((await page.locator('body').innerText()).slice(0, 600)));
+await page.screenshot({ path: '/tmp/support.png', fullPage: false });
+await browser.close();
